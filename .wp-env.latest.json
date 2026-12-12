@@ -1,7 +1,10 @@
 {
   "core": "WordPress/WordPress#7.2",
   "phpVersion": "8.4",
-  "plugins": ["."],
+  "plugins": [],
+  "mappings": {
+    "wp-content/plugins/zen-by-mpty": "."
+  },
   "config": {
     "MPTY_ZEN_EXPECTED_WP": "7.2",
     "MPTY_ZEN_EXPECTED_PHP": "8.4",

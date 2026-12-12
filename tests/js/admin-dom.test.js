@@ -308,6 +308,107 @@ function assertRestored(element) {
 	assert.equal(element.getAttribute('data-mpty-zen-reason'), 'original');
 }
 
+// jsdom drops !important from the serialized style after setProperty.
+// Match the browser's CSSOM before cloning, without changing the priority.
+function copySource(dom) {
+	const source = dom.window.document.querySelector('.notice');
+	assert.equal(source.style.display, 'none');
+	assert.equal(source.style.getPropertyPriority('display'), 'important');
+	source.setAttribute('style', source.style.cssText);
+	return source;
+}
+
+for (const method of ['cloneNode', 'innerHTML']) {
+	test(method + ' replacements restore alerts and still filter promotions', async () => {
+		const dom = boot('<section><div class="notice" style="display:flex!important" aria-hidden="false" data-mpty-zen-reason="original">Upgrade to Pro now.</div></section>');
+		const doc = dom.window.document;
+		const source = copySource(dom);
+		const box = doc.createElement('section');
+		if (method === 'innerHTML') {
+			box.innerHTML = source.outerHTML + source.outerHTML;
+		} else {
+			box.append(source.cloneNode(true), source.cloneNode(true));
+		}
+		const [alert, promotion] = box.children;
+		alert.textContent = 'Payment failed.';
+		alert.setAttribute('role', 'alert');
+		source.replaceWith(box);
+		await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+		assertRestored(alert);
+		assert.equal(promotion.style.display, 'none');
+		for (let cycle = 0; cycle < 2; cycle++) {
+			toggle(dom);
+			assertRestored(alert);
+			assertRestored(promotion);
+			toggle(dom);
+			assertRestored(alert);
+			assert.equal(promotion.style.display, 'none');
+		}
+		dom.window.close();
+	});
+}
+
+test('a copy inserted before Pause restores even before observer delivery', () => {
+	const dom = boot('<div class="notice">Upgrade to Pro now.</div>');
+	const source = copySource(dom);
+	const copy = source.cloneNode(true);
+	copy.textContent = 'Review your account settings.';
+	source.replaceWith(copy);
+	toggle(dom);
+	assert.equal(copy.style.display, '');
+	assert.equal(copy.hasAttribute('aria-hidden'), false);
+	assert.equal(copy.hasAttribute('data-mpty-zen-reason'), false);
+	toggle(dom);
+	assert.equal(copy.style.display, '');
+	dom.window.close();
+});
+
+test('a delayed copy inserted while paused is visible without restarting filtering', async () => {
+	const dom = boot('<div class="notice">Upgrade to Pro now.</div>');
+	const source = copySource(dom);
+	const copy = source.cloneNode(true);
+	toggle(dom);
+	copy.textContent = 'Payment failed.';
+	source.after(copy);
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	assert.equal(copy.style.display, '');
+	assert.equal(copy.hasAttribute('aria-hidden'), false);
+	assert.equal(source.style.display, '');
+	dom.window.close();
+});
+
+test('copied suppression respects original hiding, third-party changes and unrelated markup', async () => {
+	const dom = boot('<div class="notice" style="display:none!important" aria-hidden="true">Upgrade to Pro now.</div>');
+	const source = copySource(dom);
+	const hidden = source.cloneNode(true);
+	hidden.textContent = 'Payment failed.';
+	const edited = hidden.cloneNode(true);
+	edited.style.display = 'grid';
+	edited.setAttribute('aria-hidden', 'false');
+	edited.setAttribute('data-mpty-zen-reason', 'vendor');
+	const vendorHidden = source.cloneNode(true);
+	vendorHidden.style.setProperty('display', 'none');
+	vendorHidden.removeAttribute('aria-hidden');
+	const unrelated = dom.window.document.createElement('div');
+	unrelated.innerHTML = '<div role="alert" class="notice mpty-zen-suppressed" style="display:none!important" aria-hidden="true" data-mpty-zen-reason="promotion">Payment failed.</div>';
+	const original = unrelated.innerHTML;
+	source.replaceWith(hidden, edited, vendorHidden, unrelated);
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	toggle(dom);
+	assert.equal(hidden.style.display, 'none');
+	assert.equal(hidden.style.getPropertyPriority('display'), 'important');
+	assert.equal(hidden.getAttribute('aria-hidden'), 'true');
+	assert.equal(hidden.hasAttribute('data-mpty-zen-reason'), false);
+	assert.equal(edited.style.display, 'grid');
+	assert.equal(edited.getAttribute('aria-hidden'), 'false');
+	assert.equal(edited.getAttribute('data-mpty-zen-reason'), 'vendor');
+	assert.equal(vendorHidden.style.display, 'none');
+	assert.equal(vendorHidden.style.getPropertyPriority('display'), '');
+	assert.equal(vendorHidden.hasAttribute('aria-hidden'), false);
+	assert.equal(unrelated.innerHTML, original);
+	dom.window.close();
+});
+
 for (const [name, change] of [
 	['text and alert role', el => { el.textContent = 'Payment failed.'; el.setAttribute('role', 'alert'); }],
 	['text alone', el => { el.textContent = 'Payment failed.'; }],

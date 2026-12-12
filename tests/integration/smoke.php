@@ -32,7 +32,38 @@ mpty_zen_smoke_assert( defined( 'MPTY_ZEN_EXPECTED_WP' ), 'Expected WordPress ve
 mpty_zen_smoke_assert( defined( 'MPTY_ZEN_EXPECTED_PHP' ), 'Expected PHP version was not configured.' );
 mpty_zen_smoke_assert( 0 === strpos( $wp_version, MPTY_ZEN_EXPECTED_WP ), 'Unexpected WordPress compatibility version.' );
 mpty_zen_smoke_assert( 0 === strpos( PHP_VERSION, MPTY_ZEN_EXPECTED_PHP ), 'Unexpected PHP compatibility version.' );
-mpty_zen_smoke_assert( is_plugin_active( 'zen-by-mpty/zen-by-mpty.php' ), 'Zen did not activate.' );
+mpty_zen_smoke_assert( WP_DEBUG, 'Compatibility checks require WP_DEBUG.' );
+$zen_plugin = 'zen-by-mpty/zen-by-mpty.php';
+if ( isset( $args[0] ) && 'activate' === $args[0] ) {
+	mpty_zen_smoke_assert( ! is_plugin_active( $zen_plugin ), 'Zen must start inactive.' );
+	mpty_zen_smoke_assert( ! defined( 'MPTY_ZEN_VERSION' ) && ! class_exists( 'MPTY_Zen', false ), 'Zen was already loaded.' );
+	wp_set_current_user( 1 );
+	$diagnostics = array();
+	set_error_handler(
+		static function ( $severity, $message ) use ( &$diagnostics ) {
+			$diagnostics[] = $severity . ': ' . $message;
+			return false;
+		},
+		E_ALL
+	);
+	ob_start();
+	try {
+		$result = activate_plugin( $zen_plugin );
+	} finally {
+		$output = ob_get_clean();
+		restore_error_handler();
+	}
+	mpty_zen_smoke_assert( empty( $diagnostics ), 'Activation diagnostics: ' . implode( ' | ', $diagnostics ) );
+	if ( is_wp_error( $result ) ) {
+		throw new RuntimeException( esc_html( $result->get_error_message() ) );
+	}
+	mpty_zen_smoke_assert( '' === $output, 'Zen produced unexpected activation output.' );
+	mpty_zen_smoke_assert( is_plugin_active( $zen_plugin ), 'Zen failed to activate.' );
+	echo 'Zen clean activation passed from inactive with no output or PHP diagnostics.' . PHP_EOL;
+	return;
+}
+
+mpty_zen_smoke_assert( is_plugin_active( $zen_plugin ), 'Zen activation did not persist.' );
 mpty_zen_smoke_assert( class_exists( 'MPTY_Zen' ), 'Zen controller is unavailable after activation.' );
 mpty_zen_smoke_assert( '0.7.3' === MPTY_ZEN_VERSION, 'Unexpected Zen runtime version.' );
 

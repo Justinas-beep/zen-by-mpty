@@ -19,8 +19,10 @@ function Invoke-ZenStep {
 
 try {
     Invoke-ZenStep -Arguments @('start', '--update')
-    Invoke-ZenStep -Arguments @('run', 'cli', 'wp', 'plugin', 'activate', 'zen-by-mpty')
-    Invoke-ZenStep -Arguments @('run', 'cli', 'wp', 'eval-file', '/var/www/html/wp-content/plugins/zen-by-mpty/tests/integration/smoke.php')
+    # Mount only via mappings. Require a real activation, then boot a fresh request.
+    $smoke = '/var/www/html/wp-content/plugins/zen-by-mpty/tests/integration/smoke.php'
+    Invoke-ZenStep -Arguments @('run', 'cli', 'wp', 'eval-file', $smoke, 'activate')
+    Invoke-ZenStep -Arguments @('run', 'cli', 'wp', 'eval-file', $smoke)
 } finally {
     & npm exec -- wp-env "--config=$Config" stop
 }

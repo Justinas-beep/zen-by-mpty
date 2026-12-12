@@ -6,6 +6,10 @@
 	const settings = boot.settings || {};
 	const revealKey = boot.revealKey || 'mpty_zen_reveal_v1';
 	const hiddenClass = 'mpty-zen-suppressed';
+	// A page-scoped marker survives cloning and HTML round trips without
+	// retaining detached notices or claiming other plugins' hidden markup.
+	const restoreAttribute = 'data-mpty-zen-restore-' + Math.random().toString(36).slice(2);
+	let hasSnapshots = false;
 	const MAX_TEXT = 7000;
 	const MAX_NODES_PER_BATCH = 40;
 	const previouslySuppressed = new WeakSet();
@@ -291,15 +295,16 @@
 
 		previouslySuppressed.add(element);
 		element.classList.add(hiddenClass);
-		suppressedState.set(element, {
-			className: element.getAttribute('class'),
+		const snapshot = {
 			display: element.style.getPropertyValue('display'),
 			displayPriority: element.style.getPropertyPriority('display'),
-			hadAriaHidden: element.hasAttribute('aria-hidden'),
 			ariaHidden: element.getAttribute('aria-hidden'),
-			hadReason: element.hasAttribute('data-mpty-zen-reason'),
-			reason: element.getAttribute('data-mpty-zen-reason')
-		});
+			reason: element.getAttribute('data-mpty-zen-reason'),
+			appliedReason: result.reason
+		};
+		suppressedState.set(element, { className: element.getAttribute('class'), snapshot });
+		element.setAttribute(restoreAttribute, JSON.stringify(snapshot));
+		hasSnapshots = true;
 		element.setAttribute('data-mpty-zen-reason', result.reason);
 		element.setAttribute('aria-hidden', 'true');
 		element.style.setProperty('display', 'none', 'important');
@@ -316,28 +321,58 @@
 		}
 	}
 
-	function restoreElement(element) {
-		const state = suppressedState.get(element);
-		if (!state) {
-			return;
+	function restoreAttributeValue(element, name, applied, original) {
+		if (element.getAttribute(name) === applied) {
+			if (original === null) {
+				element.removeAttribute(name);
+			} else {
+				element.setAttribute(name, original);
+			}
 		}
+	}
+
+	function restoreElement(element, state = suppressedState.get(element).snapshot) {
 		suppressedState.delete(element);
 		pendingChecks.delete(element);
+		element.removeAttribute(restoreAttribute);
 		element.classList.remove(hiddenClass);
-		if (state.display) {
+		// Respect subsequent changes by the notice owner, field by field.
+		if (element.style.display === 'none' && element.style.getPropertyPriority('display') === 'important') {
 			element.style.setProperty('display', state.display, state.displayPriority);
-		} else {
-			element.style.removeProperty('display');
 		}
-		if (state.hadAriaHidden) {
-			element.setAttribute('aria-hidden', state.ariaHidden);
-		} else {
-			element.removeAttribute('aria-hidden');
+		restoreAttributeValue(element, 'aria-hidden', 'true', state.ariaHidden);
+		restoreAttributeValue(element, 'data-mpty-zen-reason', state.appliedReason, state.reason);
+	}
+
+	function restoreCopy(element) {
+		if (suppressedState.has(element)) {
+			return;
 		}
-		if (state.hadReason) {
-			element.setAttribute('data-mpty-zen-reason', state.reason);
-		} else {
-			element.removeAttribute('data-mpty-zen-reason');
+		let state;
+		try {
+			state = JSON.parse(element.getAttribute(restoreAttribute));
+		} catch {
+			return;
+		}
+		if (state && typeof state.display === 'string' && ['', 'important'].includes(state.displayPriority) &&
+			(state.ariaHidden === null || typeof state.ariaHidden === 'string') &&
+			(state.reason === null || typeof state.reason === 'string') && typeof state.appliedReason === 'string') {
+			previouslySuppressed.add(element);
+			restoreElement(element, state);
+		}
+	}
+
+	function restoreCopies(root) {
+		if (!hasSnapshots) {
+			return;
+		}
+		if (root.nodeType === 1 && root.hasAttribute(restoreAttribute)) {
+			restoreCopy(root);
+		}
+		if (root.firstElementChild) {
+			for (const copy of root.querySelectorAll('[' + restoreAttribute + ']')) {
+				restoreCopy(copy);
+			}
 		}
 	}
 
@@ -447,6 +482,11 @@
 		pendingNodes.clear();
 		pendingChecks.clear();
 		restorePage();
+		restoreCopies(document);
+		// A copy created earlier can still be inserted while paused.
+		if (observer && hasSnapshots) {
+			observer.observe(document.body, { childList: true, subtree: true });
+		}
 	}
 
 	function checkMutation(mutation) {
@@ -483,22 +523,21 @@
 		}
 
 		observer = new MutationObserver(function (mutations) {
-			if (isRevealEnabled()) {
-				return;
-			}
+			const paused = isRevealEnabled();
 
 			for (const mutation of mutations) {
-				if (suppressedState.size) {
+				if (!paused && suppressedState.size) {
 					checkMutation(mutation);
-				}
-				if (!mutation.addedNodes.length || (deepProcessing && !root.contains(mutation.target))) {
-					continue;
 				}
 				for (const node of mutation.addedNodes) {
 					if (!node || node.nodeType !== 1) {
 						continue;
 					}
 
+					restoreCopies(node);
+					if (paused || (deepProcessing && !root.contains(mutation.target))) {
+						continue;
+					}
 					if (deepProcessing) {
 						queueNode(node);
 					} else if (node.matches && node.matches(candidateSelector())) {
@@ -530,6 +569,7 @@
 		}
 
 		// The parser observer may have pending records when it is replaced.
+		restoreCopies(document);
 		for (const element of suppressedState.keys()) {
 			recheck(element);
 		}
