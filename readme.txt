@@ -2,9 +2,9 @@
 Contributors: mptyprojects
 Tags: admin, notices, cleanup, productivity, dashboard
 Requires at least: 6.4
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.2
+Stable tag: 0.7.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -69,6 +69,10 @@ No. Zen works locally and makes no remote requests.
 
 == Changelog ==
 
+= 0.7.3 =
+* Keeps separate notices visible when they share a container with a promotion, including notices added after the page loads.
+* Reduces repeated checks when many notices appear at once.
+
 = 0.7.2 =
 * Aligns the settings header with the approved MPTY product identity.
 * Keeps notice filtering, Pause/Resume and saved settings unchanged.
@@ -81,6 +85,9 @@ No. Zen works locally and makes no remote requests.
 * Runs locally without remote requests, analytics or telemetry.
 
 == Upgrade Notice ==
+
+= 0.7.3 =
+Fixes a case where hiding a promotion could also hide an important notice in the same group.
 
 = 0.7.2 =
 Updated product branding. Notice filtering and Pause/Resume behavior are unchanged.

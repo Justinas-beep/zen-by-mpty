@@ -235,6 +235,56 @@ test('a protected alert inserted into a suppressed wrapper restores the wrapper'
 	dom.window.close();
 });
 
+test('a group cannot borrow a promotion from a sibling to hide an ambiguous notice', () => {
+	const dom = boot('<div class="notice-group"><div class="notice">Limited time offer. Upgrade to Pro!</div><div class="notice">Premium settings are available.</div></div>');
+	const group = dom.window.document.querySelector('.notice-group');
+	for (let cycle = 0; cycle < 2; cycle++) {
+		assert.equal(group.style.display, '');
+		assert.equal(group.firstElementChild.style.display, 'none');
+		assert.equal(group.lastElementChild.closest('.mpty-zen-suppressed'), null);
+		toggle(dom);
+		assert.equal(group.firstElementChild.style.display, '');
+		toggle(dom);
+	}
+	dom.window.close();
+});
+
+for (const [name, markup] of [
+	['ambiguous notice', '<div class="notice">Premium settings are available.</div>'],
+	['security notice past the first batch', '<div>' + '<div class="notice">Upgrade to Pro now.</div>'.repeat(45) + '<div class="notice">Security warning. Update required.</div></div>'],
+	['error', '<div class="error">Import failed.</div>']
+]) {
+	test('a late ' + name + ' restores the suppressed ancestor before and after Resume', async () => {
+		const dom = boot('<section class="promo-banner" aria-hidden="false" style="display:grid !important">Upgrade to Pro now.</section>');
+		const wrapper = dom.window.document.querySelector('section');
+		assert.equal(wrapper.style.display, 'none');
+		wrapper.insertAdjacentHTML('beforeend', markup);
+		assert.equal(await waitFor(dom, () => wrapper.style.display === 'grid'), true);
+		const item = wrapper.querySelector('.notice:last-child,.error');
+		toggle(dom);
+		toggle(dom);
+		assert.equal(item.closest('.mpty-zen-suppressed'), null);
+		assert.equal(wrapper.getAttribute('aria-hidden'), 'false');
+		assert.equal(wrapper.style.getPropertyPriority('display'), 'important');
+		dom.window.close();
+	});
+}
+
+test('a wrapper with more candidates than the inspection budget stays visible', () => {
+	const items = '<div class="promo-card">Upgrade to Pro now.</div>'.repeat(41);
+	const dom = boot('<section class="promo-banner">Upgrade to Pro now.' + items + '</section>');
+	const group = dom.window.document.querySelector('section');
+	assert.equal(group.style.display, '');
+	assert.equal(group.querySelectorAll('.mpty-zen-suppressed').length, 41);
+	dom.window.close();
+});
+
+test('a promotion with a native dismiss button can still be suppressed', () => {
+	const dom = boot('<div class="notice is-dismissible">Upgrade to Pro now.<button class="notice-dismiss">Dismiss</button></div>');
+	assert.equal(dom.window.document.querySelector('.notice').style.display, 'none');
+	dom.window.close();
+});
+
 test('a dynamically inserted promotion is suppressed and faithfully restored', async () => {
 	const dom = boot('');
 	const promo = dom.window.document.createElement('div');
@@ -253,13 +303,21 @@ test('a dynamically inserted promotion is suppressed and faithfully restored', a
 test('a large burst of dynamic nodes is processed across bounded batches', async () => {
 	const dom = boot('');
 	const root = dom.window.document.getElementById('wpbody-content');
+	let siblingChecks = 0;
 	for (let index = 0; index < 85; index++) {
 		const promo = dom.window.document.createElement('div');
+		promo.contains = function (other) {
+			if (other.parentElement === root) {
+				siblingChecks++;
+			}
+			return dom.window.Node.prototype.contains.call(this, other);
+		};
 		promo.className = 'notice promo-banner';
 		promo.textContent = 'Upgrade to Pro now ' + index;
 		root.appendChild(promo);
 	}
 	assert.equal(await waitFor(dom, () => root.querySelectorAll('.mpty-zen-suppressed').length === 85), true);
 	assert.equal(root.querySelectorAll('.mpty-zen-suppressed').length, 85);
+	assert.equal(siblingChecks, 0);
 	dom.window.close();
 });

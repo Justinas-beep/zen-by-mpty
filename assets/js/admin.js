@@ -41,6 +41,9 @@
 
 	const protectedDescendantSelectors = [
 		protectedNoticeSelectors,
+		'.error',
+		'.notice',
+		'.updated',
 		'.wp-list-table',
 		'.tablenav',
 		'#posts-filter',
@@ -124,18 +127,25 @@
 			return true;
 		}
 
-		if (element.querySelector && element.querySelector(protectedDescendantSelectors)) {
+		return hasProtectedDescendant(element);
+	}
+
+	function hasProtectedDescendant(element) {
+		// Independent notices must be judged separately from their wrapper.
+		if (element.querySelector(protectedDescendantSelectors)) {
 			return true;
 		}
 
-		if (element.querySelectorAll) {
-			for (const descendant of Array.from(element.querySelectorAll(candidateSelector())).slice(0, MAX_NODES_PER_BATCH)) {
-				if (isOperationalCandidate(descendant)) {
-					return true;
-				}
+		const candidates = element.querySelectorAll(candidateSelector());
+		// If we cannot check every candidate within the budget, keep the wrapper.
+		if (candidates.length > MAX_NODES_PER_BATCH) {
+			return true;
+		}
+		for (const descendant of candidates) {
+			if (isOperationalCandidate(descendant)) {
+				return true;
 			}
 		}
-
 		return false;
 	}
 
@@ -354,30 +364,14 @@
 	}
 
 	function restoreProtectedAncestors(scope) {
-		const protectedElements = new Set();
-		if (isOperationalCandidate(scope)) {
-			protectedElements.add(scope);
-		}
-		if (scope.querySelectorAll) {
-			for (const element of scope.querySelectorAll(protectedNoticeSelectors)) {
-				protectedElements.add(element);
+		// Ordinary insertions outside a hidden subtree need no second classification.
+		let ancestor = scope.closest('.' + hiddenClass);
+		while (ancestor) {
+			const parent = ancestor.parentElement;
+			if (suppressedState.has(ancestor) && (hasProtectedDescendant(ancestor) || isOperationalCandidate(ancestor))) {
+				restoreElement(ancestor);
 			}
-			for (const element of Array.from(scope.querySelectorAll(candidateSelector())).slice(0, MAX_NODES_PER_BATCH)) {
-				if (isOperationalCandidate(element)) {
-					protectedElements.add(element);
-				}
-			}
-		}
-
-		for (const protectedElement of protectedElements) {
-			let suppressedAncestor = protectedElement.closest('.' + hiddenClass);
-			while (suppressedAncestor) {
-				const parent = suppressedAncestor.parentElement;
-				if (suppressedState.has(suppressedAncestor)) {
-					restoreElement(suppressedAncestor);
-				}
-				suppressedAncestor = parent && parent.closest('.' + hiddenClass);
-			}
+			ancestor = parent && parent.closest('.' + hiddenClass);
 		}
 	}
 
@@ -414,10 +408,15 @@
 		batchScheduled = true;
 		const callback = function () {
 			batchScheduled = false;
-			const nodes = Array.from(pendingNodes).slice(0, MAX_NODES_PER_BATCH);
-			for (const node of nodes) {
+			let remaining = MAX_NODES_PER_BATCH;
+			for (const node of pendingNodes) {
 				pendingNodes.delete(node);
-				processNode(node);
+				if (node.isConnected && !hasPendingAncestor(node)) {
+					processNode(node);
+				}
+				if (--remaining === 0) {
+					break;
+				}
 			}
 			if (pendingNodes.size && !isRevealEnabled()) {
 				scheduleBatch(true);
@@ -433,18 +432,18 @@
 		}
 	}
 
-	function queueNode(node) {
-		if (!node || node.nodeType !== 1) {
-			return;
+	function hasPendingAncestor(node) {
+		for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+			if (pendingNodes.has(parent)) {
+				return true;
+			}
 		}
+		return false;
+	}
 
-		for (const existing of pendingNodes) {
-			if (existing.contains(node)) {
-				return;
-			}
-			if (node.contains(existing)) {
-				pendingNodes.delete(existing);
-			}
+	function queueNode(node) {
+		if (pendingNodes.has(node) || hasPendingAncestor(node)) {
+			return;
 		}
 
 		pendingNodes.add(node);
