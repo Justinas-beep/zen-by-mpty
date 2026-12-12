@@ -8,9 +8,9 @@
 	const hiddenClass = 'mpty-zen-suppressed';
 	const MAX_TEXT = 7000;
 	const MAX_NODES_PER_BATCH = 40;
-	const featureCache = new WeakMap();
-	const decisionCache = new WeakMap();
-	const suppressedState = new WeakMap();
+	const previouslySuppressed = new WeakSet();
+	const suppressedState = new Map();
+	const pendingChecks = new Set();
 	const pendingNodes = new Set();
 	let batchScheduled = false;
 	let observer = null;
@@ -123,7 +123,7 @@
 
 		// WordPress moves admin notices into the page .wrap after parsing. Retain
 		// eligibility only for elements Zen already suppressed before that move.
-		if (element.closest && element.closest('.mpty-zen-wrap') && !suppressedState.has(element)) {
+		if (element.closest && element.closest('.mpty-zen-wrap') && !previouslySuppressed.has(element)) {
 			return true;
 		}
 
@@ -223,35 +223,18 @@
 			element.getAttribute && element.getAttribute('data-slug'),
 			element.getAttribute && element.getAttribute('aria-label')
 		].join(' ')).toLowerCase();
-		const links = collectLinks(element);
-		const images = collectImages(element);
-		const signature = [
-			text.slice(0, 500),
-			attr.slice(0, 220),
-			links.map((item) => item.href + '|' + item.label + '|' + item.meta).join('~').slice(0, 500),
-			images.map((item) => item.src + '|' + item.width + 'x' + item.height).join('~').slice(0, 400)
-		].join('|');
-		const cached = featureCache.get(element);
-
-		if (cached && cached.signature === signature) {
-			return cached.features;
-		}
-
-		const features = {
+		// Read current evidence even after Pause, when mutations were not observed.
+		return {
 			text: text,
 			attr: attr,
-			links: links,
-			images: images,
+			links: collectLinks(element),
+			images: collectImages(element),
 			isNotice: Boolean(element.matches && element.matches('.notice,.updated,[class*="notice" i],[class*="nag" i]')),
 			isDashboardWidget: Boolean(element.matches && element.matches('#dashboard-widgets .postbox,.postbox')),
 			isCoreError: Boolean(element.matches && element.matches('.notice-error,.error,[role="alert"]')),
 			isWarning: Boolean(element.matches && element.matches('.notice-warning,.update-nag,.maintenance-nag')),
-			hasDismiss: Boolean(element.querySelector && element.querySelector('.notice-dismiss,[class*="dismiss" i],[aria-label*="dismiss" i],[aria-label*="close" i]')),
-			signature: signature
+			hasDismiss: Boolean(element.querySelector && element.querySelector('.notice-dismiss,[class*="dismiss" i],[aria-label*="dismiss" i],[aria-label*="close" i]'))
 		};
-
-		featureCache.set(element, { signature: signature, features: features });
-		return features;
 	}
 
 	function classifyElement(element) {
@@ -273,14 +256,7 @@
 			return null;
 		}
 
-		const cached = decisionCache.get(element);
-		if (cached && cached.signature === features.signature) {
-			return cached.result;
-		}
-
-		const result = classifier.classify(features, settings);
-		decisionCache.set(element, { signature: features.signature, result: result });
-		return result;
+		return classifier.classify(features, settings);
 	}
 
 	function isOperationalCandidate(element) {
@@ -306,13 +282,17 @@
 		if (
 			!element ||
 			!element.classList ||
+			suppressedState.has(element) ||
 			element.classList.contains(hiddenClass) ||
 			(element.parentElement && element.parentElement.closest('.' + hiddenClass))
 		) {
 			return;
 		}
 
+		previouslySuppressed.add(element);
+		element.classList.add(hiddenClass);
 		suppressedState.set(element, {
+			className: element.getAttribute('class'),
 			display: element.style.getPropertyValue('display'),
 			displayPriority: element.style.getPropertyPriority('display'),
 			hadAriaHidden: element.hasAttribute('aria-hidden'),
@@ -320,14 +300,13 @@
 			hadReason: element.hasAttribute('data-mpty-zen-reason'),
 			reason: element.getAttribute('data-mpty-zen-reason')
 		});
-		element.classList.add(hiddenClass);
 		element.setAttribute('data-mpty-zen-reason', result.reason);
 		element.setAttribute('aria-hidden', 'true');
 		element.style.setProperty('display', 'none', 'important');
 	}
 
 	function maybeHide(element) {
-		if (isRevealEnabled()) {
+		if (suppressedState.has(element) || isRevealEnabled()) {
 			return;
 		}
 
@@ -339,39 +318,34 @@
 
 	function restoreElement(element) {
 		const state = suppressedState.get(element);
+		if (!state) {
+			return;
+		}
+		suppressedState.delete(element);
+		pendingChecks.delete(element);
 		element.classList.remove(hiddenClass);
-		if (state) {
-			if (state.display) {
-				element.style.setProperty('display', state.display, state.displayPriority);
-			} else {
-				element.style.removeProperty('display');
-			}
-			if (state.hadAriaHidden) {
-				element.setAttribute('aria-hidden', state.ariaHidden);
-			} else {
-				element.removeAttribute('aria-hidden');
-			}
-			if (state.hadReason) {
-				element.setAttribute('data-mpty-zen-reason', state.reason);
-			} else {
-				element.removeAttribute('data-mpty-zen-reason');
-			}
+		if (state.display) {
+			element.style.setProperty('display', state.display, state.displayPriority);
+		} else {
+			element.style.removeProperty('display');
+		}
+		if (state.hadAriaHidden) {
+			element.setAttribute('aria-hidden', state.ariaHidden);
 		} else {
 			element.removeAttribute('aria-hidden');
+		}
+		if (state.hadReason) {
+			element.setAttribute('data-mpty-zen-reason', state.reason);
+		} else {
 			element.removeAttribute('data-mpty-zen-reason');
-			element.style.removeProperty('display');
 		}
 	}
 
-	function restoreProtectedAncestors(scope) {
-		// Ordinary insertions outside a hidden subtree need no second classification.
-		let ancestor = scope.closest('.' + hiddenClass);
-		while (ancestor) {
-			const parent = ancestor.parentElement;
-			if (suppressedState.has(ancestor) && (hasProtectedDescendant(ancestor) || isOperationalCandidate(ancestor))) {
-				restoreElement(ancestor);
-			}
-			ancestor = parent && parent.closest('.' + hiddenClass);
+	function recheck(element) {
+		const result = element.isConnected && element.classList.contains(hiddenClass) &&
+			element.matches(candidateSelector()) && classifyElement(element);
+		if (!result || result.decision !== 'suppress') {
+			restoreElement(element);
 		}
 	}
 
@@ -409,7 +383,17 @@
 		const callback = function () {
 			batchScheduled = false;
 			let remaining = MAX_NODES_PER_BATCH;
+			for (const element of pendingChecks) {
+				pendingChecks.delete(element);
+				recheck(element);
+				if (--remaining === 0) {
+					break;
+				}
+			}
 			for (const node of pendingNodes) {
+				if (!remaining) {
+					break;
+				}
 				pendingNodes.delete(node);
 				if (node.isConnected && !hasPendingAncestor(node)) {
 					processNode(node);
@@ -418,7 +402,7 @@
 					break;
 				}
 			}
-			if (pendingNodes.size && !isRevealEnabled()) {
+			if ((pendingChecks.size || pendingNodes.size) && !isRevealEnabled()) {
 				scheduleBatch(true);
 			}
 		};
@@ -451,7 +435,7 @@
 	}
 
 	function restorePage() {
-		for (const element of document.querySelectorAll('.' + hiddenClass)) {
+		for (const element of suppressedState.keys()) {
 			restoreElement(element);
 		}
 	}
@@ -461,7 +445,36 @@
 			observer.disconnect();
 		}
 		pendingNodes.clear();
+		pendingChecks.clear();
 		restorePage();
+	}
+
+	function checkMutation(mutation) {
+		const target = mutation.target;
+		const state = suppressedState.get(target);
+		// Ignore Zen's own marker write. Other mutations in this delivery still count.
+		if (state && mutation.attributeName === 'class' && state.className === target.getAttribute('class')) {
+			return;
+		}
+		for (let element = target; element; element = element.parentElement) {
+			if (suppressedState.has(element)) {
+				pendingChecks.add(element);
+			}
+		}
+		// Release detached nodes and reassess moved groups against their new context.
+		for (const removed of mutation.removedNodes) {
+			if (removed.nodeType !== 1) {
+				continue;
+			}
+			if (suppressedState.has(removed)) {
+				pendingChecks.add(removed);
+			}
+			for (const child of removed.querySelectorAll('.' + hiddenClass)) {
+				if (suppressedState.has(child)) {
+					pendingChecks.add(child);
+				}
+			}
+		}
 	}
 
 	function observe(root, deepProcessing) {
@@ -475,12 +488,16 @@
 			}
 
 			for (const mutation of mutations) {
+				if (suppressedState.size) {
+					checkMutation(mutation);
+				}
+				if (!mutation.addedNodes.length || (deepProcessing && !root.contains(mutation.target))) {
+					continue;
+				}
 				for (const node of mutation.addedNodes) {
 					if (!node || node.nodeType !== 1) {
 						continue;
 					}
-
-					restoreProtectedAncestors(node);
 
 					if (deepProcessing) {
 						queueNode(node);
@@ -489,9 +506,22 @@
 					}
 				}
 			}
+			if (pendingChecks.size) {
+				scheduleBatch();
+			}
 		});
 
-		observer.observe(root, { childList: true, subtree: true });
+		// Startup can suppress notices outside wpbody-content. Watch those for
+		// restoration too, but keep insertion scans inside the original root.
+		observer.observe(deepProcessing ? document.body : root, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+			attributeFilter: [
+				'class', 'role', 'id', 'aria-label', 'data-plugin', 'data-slug', 'data-action',
+				'name', 'type', 'value', 'href', 'src', 'alt', 'width', 'height', 'action'
+			]
+		});
 	}
 
 	function startSuppression() {
@@ -499,6 +529,10 @@
 			return;
 		}
 
+		// The parser observer may have pending records when it is replaced.
+		for (const element of suppressedState.keys()) {
+			recheck(element);
+		}
 		scan(document);
 		observe(document.getElementById('wpbody-content') || document.body, true);
 	}

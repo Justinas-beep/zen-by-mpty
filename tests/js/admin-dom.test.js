@@ -300,6 +300,150 @@ test('a dynamically inserted promotion is suppressed and faithfully restored', a
 	dom.window.close();
 });
 
+function assertRestored(element) {
+	assert.equal(element.classList.contains('mpty-zen-suppressed'), false);
+	assert.equal(element.style.display, 'flex');
+	assert.equal(element.style.getPropertyPriority('display'), 'important');
+	assert.equal(element.getAttribute('aria-hidden'), 'false');
+	assert.equal(element.getAttribute('data-mpty-zen-reason'), 'original');
+}
+
+for (const [name, change] of [
+	['text and alert role', el => { el.textContent = 'Payment failed.'; el.setAttribute('role', 'alert'); }],
+	['text alone', el => { el.textContent = 'Payment failed.'; }],
+	['nested character data', el => { el.firstChild.firstChild.data = 'Payment failed.'; }],
+	['ambiguous replacement', el => { el.textContent = 'Review your account settings.'; }],
+	['alert role alone', el => el.setAttribute('role', 'alert')],
+	['warning class', el => el.classList.add('notice-warning')],
+	['replaced class list', el => { el.className = 'notice notice-error'; }],
+	['nested warning class', el => el.firstChild.classList.add('notice-warning')],
+	['removed promotional evidence', el => el.replaceChildren()],
+	['text beyond the original cache prefix', el => el.append(' Payment failed.')]
+]) {
+	test('a reused promotion restores its original state on ' + name, async () => {
+		const dom = boot('<div class="notice promo-banner" style="display:flex!important" aria-hidden="false" data-mpty-zen-reason="original"><p>Upgrade to Pro now. ' + 'Details. '.repeat(60) + '</p></div>');
+		const el = dom.window.document.querySelector('.notice');
+		assert.equal(el.style.display, 'none');
+		change(el);
+		await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+		assertRestored(el);
+		for (let cycle = 0; cycle < 2; cycle++) {
+			toggle(dom);
+			assertRestored(el);
+			toggle(dom);
+			assertRestored(el);
+		}
+		dom.window.close();
+	});
+}
+
+test('Resume sees a warning appended beyond character 500 while observation is paused', () => {
+	const dom = boot('<div class="notice">Upgrade to Pro now. ' + 'Details. '.repeat(60) + '</div>');
+	const el = dom.window.document.querySelector('.notice');
+	assert.equal(el.style.display, 'none');
+	toggle(dom);
+	el.append(' Payment failed.');
+	toggle(dom);
+	assert.equal(el.style.display, '');
+	assert.equal(el.hasAttribute('aria-hidden'), false);
+	assert.equal(el.hasAttribute('data-mpty-zen-reason'), false);
+	dom.window.close();
+});
+
+test('Pause can restore a class replacement before observer delivery', () => {
+	const dom = boot('<div class="notice" style="display:grid">Upgrade to Pro now.</div>');
+	const el = dom.window.document.querySelector('.notice');
+	assert.equal(el.style.display, 'none');
+	el.className = 'notice-error';
+	toggle(dom);
+	assert.equal(el.style.display, 'grid');
+	assert.equal(el.hasAttribute('aria-hidden'), false);
+	dom.window.close();
+});
+
+test('a late change during parsing survives the switch to the normal observer', async () => {
+	const dom = bootDuringParse('<div class="notice">Upgrade to Pro now.</div>');
+	const item = dom.window.document.querySelector('.notice');
+	assert.equal(item.style.display, 'none');
+	item.textContent = 'Payment failed.';
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	assert.equal(item.style.display, '');
+	assert.equal(item.hasAttribute('aria-hidden'), false);
+	assert.equal(dom.mptyZenObserverStats.maximumActive, 1);
+	dom.window.close();
+});
+
+test('changing only image evidence invalidates an earlier promotion decision', async () => {
+	const dom = boot('<div class="notice"><img src="https://example.test/image.png" alt="Black Friday offer"></div>');
+	const item = dom.window.document.querySelector('.notice');
+	assert.equal(item.style.display, 'none');
+	item.firstChild.alt = 'Account details';
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	assert.equal(item.style.display, '');
+	toggle(dom);
+	toggle(dom);
+	assert.equal(item.style.display, '');
+	dom.window.close();
+});
+
+test('a warning outside the insertion root is restored without filtering new content there', async () => {
+	const dom = boot('');
+	const doc = dom.window.document;
+	doc.body.insertAdjacentHTML('beforeend', '<div class="notice">Upgrade to Pro now.</div>');
+	const item = doc.body.lastElementChild;
+	toggle(dom);
+	toggle(dom);
+	assert.equal(item.style.display, 'none');
+	item.textContent = 'Payment failed.';
+	doc.body.insertAdjacentHTML('beforeend', '<div class="notice">Upgrade to Pro now.</div>');
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	assert.equal(item.style.display, '');
+	assert.equal(doc.body.lastElementChild.style.display, '');
+	dom.window.close();
+});
+
+test('detaching and reusing a group cannot strand a hidden child', async () => {
+	const dom = boot('<section><div class="notice">Upgrade to Pro now.</div></section>');
+	const group = dom.window.document.querySelector('section');
+	const el = group.firstElementChild;
+	assert.equal(el.style.display, 'none');
+	group.remove();
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	el.textContent = 'Payment failed.';
+	dom.window.document.getElementById('wpbody-content').appendChild(group);
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	assert.equal(el.style.display, '');
+	assert.equal(el.hasAttribute('aria-hidden'), false);
+	dom.window.close();
+});
+
+test('a burst of edits rechecks one hidden notice once without rescanning unrelated UI', async () => {
+	const dom = boot('<div class="notice">Upgrade to Pro now.</div><aside>Settings</aside>');
+	const doc = dom.window.document;
+	const el = doc.querySelector('.notice');
+	const aside = doc.querySelector('aside');
+	await new Promise(resolve => dom.window.setTimeout(resolve, 10));
+	const original = dom.window.MPTYZenClassifier.classify;
+	let calls = 0;
+	dom.window.MPTYZenClassifier.classify = (...args) => {
+		calls++;
+		return original(...args);
+	};
+	for (let i = 0; i < 100; i++) {
+		el.firstChild.data = 'Upgrade to Pro now. ' + i;
+		aside.classList.toggle('open');
+		aside.firstChild.data = 'Settings ' + i;
+	}
+	await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+	assert.equal(calls, 1);
+	assert.equal(el.style.display, 'none');
+	el.firstChild.data = 'Payment failed.';
+	await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+	assert.equal(calls, 2);
+	assert.equal(el.style.display, '');
+	dom.window.close();
+});
+
 test('a large burst of dynamic nodes is processed across bounded batches', async () => {
 	const dom = boot('');
 	const root = dom.window.document.getElementById('wpbody-content');
