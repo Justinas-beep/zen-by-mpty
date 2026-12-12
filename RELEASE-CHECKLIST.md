@@ -23,7 +23,10 @@ Complete this checklist against the exact commit and ZIP intended for release. A
 
 Use the Git-linked site for development checks and protected Hostinger staging for release acceptance. Run the environment preflight in [AGENTS.md](AGENTS.md) before browser automation or site operations.
 
-- [ ] Clean install, activation, deactivation/reactivation, settings save, and uninstall are tested in a disposable site.
+- [ ] Record the commit, ZIP hash and installed files. Both disposable compatibility jobs must start without Zen, install the validated ZIP inactive, verify clean activation and defaults on a fresh request, preserve settings across reactivation and remove them on uninstall. Zen uses one option and has no custom tables or scheduled jobs.
+- [ ] On a disposable site, start from the supported prior ZIP with filtering disabled. Replace it with the candidate while active. Reopen Settings > Zen by MPTY and verify the saved state and its effect on a promotion and an error. Record prior and new hashes separately from first installation.
+- [ ] Through the same menu, reject a save with an invalid nonce and confirm nothing changed. Retry with a valid form, leave and return. Confirm filtering resumes and the error remains visible.
+- [ ] Zen QA and an independent reviewer check installed copies against the escaped baseline and the correction. Replace a suppressed synthetic promotion using both `cloneNode(true)` and `innerHTML` with a payment failure marked as an alert. Check visibility by the first rendered frame and through three Pause/Resume cycles. Preserve the original display and ARIA state and keep owner-hidden content hidden. Record the browser results separately from the DOM tests.
 - [ ] Zen defaults to conservative suppression and uncertain content remains visible.
 - [ ] Pause restores no-display, block, flex, grid, and `!important` inline display states exactly across repeated cycles.
 - [ ] Dynamically inserted notices are handled correctly without observer loops.

@@ -3,12 +3,14 @@
   "phpVersion": "8.4",
   "plugins": [],
   "mappings": {
-    "wp-content/plugins/zen-by-mpty": "."
+    "zen-tests": "./tests/integration",
+    "zen-package": "./build/zen-qa"
   },
   "config": {
     "MPTY_ZEN_EXPECTED_WP": "7.2",
     "MPTY_ZEN_EXPECTED_PHP": "8.4",
     "WP_DEBUG": true,
+    "WP_DEBUG_LOG": true,
     "SCRIPT_DEBUG": true
   }
 }

@@ -159,6 +159,7 @@ jobs:
 
   compatibility:
     name: Compatibility (${{ matrix.name }})
+    needs: production-artifact
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -182,6 +183,12 @@ jobs:
       - name: Install locked WordPress environment
         run: npm ci --no-audit --no-fund
 
-      - name: Run disposable activation and settings smoke test
+      - name: Retrieve the same validated ZIP used by Plugin Check
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: zen-wordpress-org-artifact
+          path: build
+
+      - name: Run disposable ZIP installation, activation and settings smoke test
         shell: pwsh
         run: ./scripts/compatibility-test.ps1 -Config ${{ matrix.config }}
