@@ -13,6 +13,7 @@
 	const MAX_TEXT = 7000;
 	const MAX_NODES_PER_BATCH = 40;
 	const previouslySuppressed = new WeakSet();
+	const pausedNotices = new WeakSet();
 	const suppressedState = new Map();
 	const pendingChecks = new Set();
 	const pendingNodes = new Set();
@@ -125,9 +126,10 @@
 			return true;
 		}
 
-		// WordPress moves admin notices into the page .wrap after parsing. Retain
-		// eligibility only for elements Zen already suppressed before that move.
-		if (element.closest && element.closest('.mpty-zen-wrap') && !previouslySuppressed.has(element)) {
+		// Only known external notices can regain eligibility inside Zen's own UI.
+		const wrapper = element.closest('.mpty-zen-wrap');
+		if (wrapper && !previouslySuppressed.has(element) &&
+			!(element.parentElement === wrapper && pausedNotices.has(element))) {
 			return true;
 		}
 
@@ -655,6 +657,17 @@
 	function init() {
 		bindSettingsControls();
 		enableDiagnostics();
+
+		if (settings.enabled && boot.isSettingsPage && isRevealEnabled()) {
+			// Capture identity before WordPress relocates notices into the settings
+			// wrapper. Resume will classify their current content in its usual scan.
+			const content = document.getElementById('wpbody-content');
+			for (const notice of content ? content.children : []) {
+				if (notice.matches('div.notice, div.updated') && !notice.matches('.inline, .below-h2')) {
+					pausedNotices.add(notice);
+				}
+			}
+		}
 
 		if (!settings.enabled || isRevealEnabled()) {
 			stopSuppression();

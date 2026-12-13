@@ -25,7 +25,7 @@ function boot(markup) {
 	return dom;
 }
 
-function bootDuringParse(markup) {
+function bootDuringParse(markup, pausedSession = null) {
 	const dom = new JSDOM('<!doctype html><html><body><main id="wpbody-content"></main><span id="mpty-zen-status"></span><section id="mpty-zen-pause-panel"><button id="mpty-zen-toggle-reveal"></button><p id="mpty-zen-reveal-help"></p></section></body></html>', {
 		runScripts: 'outside-only',
 		url: 'https://example.test/wp-admin/options-general.php'
@@ -56,6 +56,10 @@ function bootDuringParse(markup) {
 		}
 	};
 	dom.mptyZenObserverStats = observerStats;
+	if (pausedSession !== null) {
+		dom.window.MPTYZen.isSettingsPage = true;
+		dom.window.sessionStorage.setItem(dom.window.MPTYZen.revealKey, pausedSession);
+	}
 	dom.window.eval(classifierSource);
 	dom.window.eval(adminSource);
 	dom.window.document.getElementById('wpbody-content').insertAdjacentHTML('beforeend', markup);
@@ -122,6 +126,45 @@ test('Pause and Resume keep the visible operating status in sync', () => {
 	toggle(dom);
 	assert.equal(status.textContent, 'Active');
 	assert.equal(pausePanel.classList.contains('mpty-ui__panel--attention'), false);
+	dom.window.close();
+});
+
+test('Resume after a paused reload rechecks relocated WordPress notices without exposing Zen controls', async () => {
+	const offer = '<div id="offer" class="notice promo-banner" style="display:flex !important" aria-hidden="false">Upgrade to Pro now</div>';
+	const first = boot(offer);
+	toggle(first);
+	const paused = first.window.sessionStorage.getItem(first.window.MPTYZen.revealKey);
+	assert.equal(paused, '1');
+	first.window.close();
+
+	const dom = bootDuringParse(offer + `
+		<div class="notice notice-warning">Security update required.</div>
+		<div class="notice">Premium plan details are available in Settings.</div>
+		<div class="notice promo-banner" id="changed">Upgrade to Pro now</div>
+		<div class="mpty-zen-wrap">
+			<hr class="wp-header-end">
+			<div class="notice promo-banner">Upgrade to Pro now</div>
+			<form action="options.php"><button>Upgrade settings</button></form>
+		</div>`, paused);
+	const { document } = dom.window;
+	const promo = document.getElementById('offer');
+	// WordPress moves notices after the header when the document is ready.
+	document.querySelector('.wp-header-end').after(...document.querySelectorAll('#wpbody-content > .notice'));
+	document.getElementById('changed').textContent = 'Payment failed.';
+	assert.equal(document.getElementById('mpty-zen-status').textContent, 'Paused');
+	assert.equal(promo.style.display, 'flex');
+	toggle(dom);
+	assert.equal(document.getElementById('mpty-zen-status').textContent, 'Active');
+	assert.equal(promo.style.display, 'none');
+	assert.equal(promo.getAttribute('aria-hidden'), 'true');
+	assert.deepEqual([...document.querySelectorAll('.mpty-zen-suppressed')], [promo]);
+	toggle(dom);
+	assert.equal(promo.style.cssText, 'display: flex !important;');
+	assert.equal(promo.getAttribute('aria-hidden'), 'false');
+	toggle(dom);
+	await new Promise((resolve) => dom.window.setTimeout(resolve, 20));
+	assert.deepEqual([...document.querySelectorAll('.mpty-zen-suppressed')], [promo]);
+	assert.equal(dom.mptyZenObserverStats.maximumActive, 1);
 	dom.window.close();
 });
 
