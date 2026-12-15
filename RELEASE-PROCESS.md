@@ -3,7 +3,7 @@
 Zen has one free WordPress.org production profile. `develop` is the active development and pre-release validation branch; `main` contains stable/released code. This process validates a candidate from `develop`; it does not merge, publish, tag, commit, or push anything.
 
 1. Declare the exact publication baseline. Do not mix the tagged 0.6.1 artifact with newer uncommitted or later-commit work.
-2. Finish [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md), including human browser QA.
+2. Finish the pre-publication requirements in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md), including human browser QA and website readiness; post-publication observations remain open until the release is available.
 3. Confirm all CI checks are green on the intended clean `develop` candidate commit.
 4. Run `pwsh ./scripts/release.ps1 -Version X.Y.Z -ManualQaAcknowledged`.
 5. Record the generated `build/zen-by-mpty-X.Y.Z.zip` SHA-256 value.
@@ -11,8 +11,21 @@ Zen has one free WordPress.org production profile. `develop` is the active devel
 7. Review the ZIP file list and install it in a disposable WordPress site.
 8. Obtain explicit WordPress.org compliance approval for that exact ZIP, independently from Plugin Check and CI. Record the commit, manifest, filename, SHA-256, reviewer, date, current official guidance consulted, and any unresolved submission prerequisite.
 9. Only after approval, promote the validated candidate to `main` through the separately controlled repository process, then perform the existing human-controlled WordPress.org tagging/upload process.
+10. Complete website synchronization evidence for the actual customer-available release; candidate validation alone does not close the release.
 
 The preflight intentionally requires `develop` and refuses dirty worktrees, mismatched versions, failed source checks, invalid manifests, invalid ZIP layouts, or missing manual-QA acknowledgement. It never merges or publishes automatically.
+
+## Website synchronization
+
+Every customer-facing update and first launch follows the existing shared release process and the Website owner's synchronization checker (MPTY-RELEASE-WEBSITE-SYNC-001). Reuse the release's approved package manifest, qualification evidence and existing receipt instead of creating a second version register or repeating accepted qualification.
+
+The product maintainer identifies release impact and approved package identity; the Website owner confirms public presentation; the distribution owner verifies any applicable customer delivery; the evidence owner preserves the receipt. Assess version/compatibility, downloads and package integrity, descriptions/features, screenshots/demos, guides/docs, pricing/licensing/edition comparisons, changelog/release notes, and account downloads/update delivery. Record evidence-backed no-change or not-applicable findings for unaffected areas. Zen remains a complete Free plugin using WordPress.org delivery; this assessment does not introduce commercial licensing or a custom updater.
+
+Before publication, confirm website readiness against the approved release/channel and record the synchronization check's readiness result. Public version and download claims must correspond to approved, actually customer-available releases, never an unpublished development candidate. Readiness is not evidence of publication and does not authorize it.
+
+After an authorized publication, verify the actual linked public download, package version/hash, declared compatibility and applicable rendered website changes. WordPress.org may rebuild a ZIP container: record its own SHA-256 and demonstrate that its file set and bytes match the approved production manifest and source; a matching version label or assumed equivalence is insufficient. Preserve the checker’s closeout result, observed URLs/date, package identity and presentation evidence in the existing receipt. A no-change conclusion requires specific evidence; missing or unverifiable delivery evidence leaves closure open. Reuse existing automated evidence reporting where available.
+
+Treat wrong/stale packages, broken customer delivery, incompatible version claims and misleading commercial/edition availability as critical distribution discrepancies. An urgent security correction may proceed through an existing authorized safe channel while cosmetic copy or screenshot updates are deferred with an owner and due date. Do not mark an unresolved critical discrepancy synchronized or delay a security fix for cosmetics.
 
 ## WordPress.org publication controls
 

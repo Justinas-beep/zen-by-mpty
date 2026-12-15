@@ -1,6 +1,6 @@
 # Zen by MPTY Release Checklist
 
-Complete this checklist against the exact commit and ZIP intended for release. Any unchecked required item means **BLOCK RELEASE**.
+Complete this checklist against the exact commit and ZIP intended for release. Any unchecked pre-publication requirement means **BLOCK RELEASE**. Actual public availability, linked-download verification and post-release observations are separate closure requirements: leave them open until an authorized publication, and do not claim release closure without their evidence.
 
 ## Source and scope
 
@@ -8,6 +8,7 @@ Complete this checklist against the exact commit and ZIP intended for release. A
 - [ ] The diff contains only approved Zen changes.
 - [ ] Plugin header, internal version, package version, `readme.txt`, changelog, tag, and artifact filename agree.
 - [ ] Declared PHP and WordPress compatibility remains accurate.
+- [ ] The existing release receipt assesses all website surfaces in [RELEASE-PROCESS.md#website-synchronization](RELEASE-PROCESS.md#website-synchronization), records required changes or evidenced no-change/not-applicable findings, and covers first-launch readiness when applicable.
 - [ ] The highest change-risk classification and affected trust boundaries are recorded.
 - [ ] Classifier, selectors, ancestor suppression, restoration, or observer changes received HIGH-risk review when present.
 
@@ -93,6 +94,9 @@ Leave every row pending until a human performs it in the stated environment. For
 - [ ] The validated `develop` candidate is promoted to `main` only through the separately controlled repository process after every required gate passes.
 - [ ] Release notes accurately describe user-visible classifier and compatibility changes without overstating safety guarantees.
 - [ ] The approved tag/release assets match the validated commit and checksum.
+- [ ] Public version and download claims identify an approved, actually customer-available release/channel, not an unpublished development candidate. The actual website-linked ZIP, version/compatibility and package integrity are verified; a channel-repacked ZIP has its own hash and demonstrated payload equivalence.
+- [ ] The Website owner confirms applicable rendered presentation, links, screenshots, guides and release notes; the existing receipt contains synchronization-check evidence and specific reasons for each no-change finding. Existing evidence reporting preserves the handoff and observations.
+- [ ] Critical distribution discrepancies remain open until resolved. Any cosmetic deferral has an owner and due date and does not delay an urgent security fix through an authorized safe channel.
 - [ ] A post-release smoke test is recorded.
 - [ ] Unresolved risks have severity, mitigation, owner, and follow-up.
 - [ ] The exact publication baseline is unambiguous. The tagged 0.6.1 artifact and any newer local UI work are not mixed; retained newer work is separately versioned and qualified as a later candidate.
